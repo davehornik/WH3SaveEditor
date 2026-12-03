@@ -251,7 +251,7 @@ class AddCard(QFrame):
         p.drawText(self.rect(), Qt.AlignCenter, "+")
         p.end()
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 
 # aktivní téma (slovník tokenů) — nastavuje set_theme(); výchozí dle themes.DEFAULT
 THEME = themes.theme(themes.DEFAULT)
@@ -1160,8 +1160,24 @@ class MainWindow(QMainWindow):
         rh = QHBoxLayout()
         rh.setContentsMargins(0, 0, 0, 0)
         rh.addWidget(self.army_list)
+        self.army_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.army_list.customContextMenuRequested.connect(self._army_list_menu)
+        # pohyb armády: kolik zbývá + doplnění na plný stav
+        self.roster_move = QLabel("")
+        self.roster_move.setObjectName("muted")
+        self.btn_move_army = QPushButton("➤ " + t("Obnovit pohyb"))
+        self.btn_move_army.setToolTip(t("Doplní armádě pohyb na plný stav (velitel, hrdinové i jednotky)."))
+        self.btn_move_army.clicked.connect(
+            lambda: self._restore_movement([self._roster_fid] if self._roster_fid else []))
+        self.btn_move_army.setVisible(False)       # ukáže se až s vybranou armádou
+        self.roster_move.setVisible(False)
+        title_row = QHBoxLayout()
+        title_row.addWidget(self.roster_title)
+        title_row.addStretch(1)
+        title_row.addWidget(self.roster_move)
+        title_row.addWidget(self.btn_move_army)
         rv = QVBoxLayout()
-        rv.addWidget(self.roster_title)
+        rv.addLayout(title_row)
         rv.addWidget(roster_scroll, 1)
         rv.addWidget(roster_hint)
         rh.addLayout(rv, 1)
@@ -1176,6 +1192,9 @@ class MainWindow(QMainWindow):
         self.btn_addunit.clicked.connect(self._add_unit_dialog)
         self.btn_heal = QPushButton("✚ " + t("Uzdravit armádu"))
         self.btn_heal.clicked.connect(lambda: self._army_action("heal"))
+        self.btn_move = QPushButton("➤ " + t("Obnovit pohyb"))
+        self.btn_move.setToolTip(t("Doplní pohyb na plný stav armádě vybrané ve filtru (nebo všem)."))
+        self.btn_move.clicked.connect(lambda: self._army_action("move"))
         self.btn_maxrank = QPushButton("▲ " + t("Max rank armádě"))
         self.btn_maxrank.clicked.connect(lambda: self._army_action("rank"))
         self.btn_delunit = QPushButton("✕ " + t("Odebrat jednotku"))
@@ -1199,7 +1218,7 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(page([], self.fact_table), t("Frakce"))
         tabs.addTab(page([self.role_filter], self.char_table), t("Postavy"))
-        tabs.addTab(page([self.unit_filter, self.btn_addunit, self.btn_heal,
+        tabs.addTab(page([self.unit_filter, self.btn_addunit, self.btn_heal, self.btn_move,
                           self.btn_maxrank, self.btn_delunit], self.unit_table), t("Jednotky"))
         tabs.addTab(roster_page, t("Armády"))
         self.tables_tabs = tabs
@@ -1983,6 +2002,14 @@ class MainWindow(QMainWindow):
             return
         mode = self.unit_filter.currentText()
         allmode = self.unit_filter.currentIndex() <= 0
+        if kind == "move":
+            fids = []
+            for u in self._units:
+                label = self._unit_labels.get(u["force_id"], t("Armáda %d") % u["army"])
+                if (allmode or label == mode) and u["force_id"] not in fids:
+                    fids.append(u["force_id"])
+            self._restore_movement(fids)
+            return
         changed = 0
         for u in self._units:
             label = self._unit_labels.get(u["force_id"], t("Armáda %d") % u["army"])
@@ -2005,6 +2032,81 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(
                 (t("Uzdraveno jednotek: %d") if kind == "heal"
                  else t("Povýšeno jednotek: %d")) % changed)
+
+    def _restore_movement(self, fids):
+        """Doplní pohyb daným silám (id) na plný stav a ohlásí výsledek ve stavovém řádku."""
+        if self.save_file is None or not fids:
+            return
+        done = blocked = 0
+        try:
+            for fid in fids:
+                r = tables.restore_movement(self.save_file, fid)
+                done += bool(r["changed"])
+                blocked += bool(r["blocked"])
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.critical(self, t("Chyba"), "%s: %s" % (type(e).__name__, e))
+        if done:
+            self.mark_modified()
+            msg = t("Pohyb obnoven u armád: %d") % done
+            if blocked:
+                msg += " · " + t("se zablokovaným pohybem: %d") % blocked
+        elif blocked:
+            msg = t("Armáda se teď hýbat nemůže (tábor, obléhání, karavana na cestě…) — "
+                    "pohyb nejde obnovit.")
+        else:
+            msg = t("Armáda už má plný pohyb.")
+        self.statusBar().showMessage(msg)
+        self._update_roster_movement()
+
+    def _update_roster_movement(self):
+        """Popisek „Pohyb: N %“ a tlačítko na záložce Armády podle vybrané síly."""
+        fid = getattr(self, "_roster_fid", None)
+        garrison = self.army_kind.currentIndex() == 2      # posádky se nehýbou
+        show = bool(fid) and self.save_file is not None and not garrison
+        self.btn_move_army.setVisible(show)
+        self.roster_move.setVisible(show)
+        if not show:
+            return
+        try:
+            m = tables.force_movement(self.save_file, fid)
+        except Exception:  # noqa: BLE001
+            m = {"pct": None, "blocked": False}
+        if m["blocked"]:
+            self.roster_move.setText(t("Pohyb: zablokován"))
+        elif m["pct"] is None:
+            self.roster_move.setText("")
+        else:
+            self.roster_move.setText(t("Pohyb: %d %%") % m["pct"])
+        self.btn_move_army.setEnabled(not m["blocked"] and m["pct"] is not None and m["pct"] < 100)
+
+    def _army_list_menu(self, pos):
+        """Pravé tlačítko na armádě v seznamu: akce nad celou armádou."""
+        it = self.army_list.itemAt(pos)
+        if it is None or self.save_file is None:
+            return
+        self.army_list.setCurrentItem(it)
+        fid = it.data(Qt.UserRole)
+        m = QMenu(self)
+        a_heal = m.addAction("✚ " + t("Uzdravit armádu"))
+        a_move = m.addAction("➤ " + t("Obnovit pohyb"))
+        if self.army_kind.currentIndex() == 2:
+            a_move.setEnabled(False)
+        act = self._exec_menu(m)
+        if act == a_move:
+            self._restore_movement([fid])
+        elif act == a_heal:
+            changed = 0
+            for u in self._units:
+                if u["force_id"] == fid and u["hp"] and u["hp_max"] \
+                        and u["hp"].value != u["hp_max"].value:
+                    u["hp"].value = u["hp_max"].value
+                    changed += 1
+            if changed:
+                self.mark_modified()
+                self._last_key = None
+                self.faction_selected()
+                self._refresh_army_list()
+            self.statusBar().showMessage(t("Uzdraveno jednotek: %d") % changed)
 
     def _refresh_units(self):
         if self._loading or self.save_file is None or not hasattr(self, "_units"):
@@ -2227,6 +2329,7 @@ class MainWindow(QMainWindow):
         if it is None or self.save_file is None:
             self.roster_title.setText("")
             self._roster_fid = None
+            self._update_roster_movement()
             return
         fid = it.data(Qt.UserRole)
         if fid != self._roster_fid:
@@ -2260,6 +2363,7 @@ class MainWindow(QMainWindow):
         add.clicked.connect(lambda: self._add_unit_dialog(force_id=fid))
         self.roster_flow.addWidget(add)
         self.roster_title.setText(it.text())
+        self._update_roster_movement()
 
     # -- výběr karet -----------------------------------------------------------
 

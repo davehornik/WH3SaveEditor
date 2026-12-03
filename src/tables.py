@@ -596,6 +596,128 @@ def _copy_action_points(src_entry, dst_entry):
     copy(a, b)
 
 
+# --- pohyb síly (akční body) ----------------------------------------------------
+# ACTION_POINTS = [i32 aktuální, i32 základní max, i32 bonus v 1/1024, bool]; plný stav =
+# max·(1024+bonus)/1024 (max je násobek 1024, dělení vychází beze zbytku). Postava má
+# CHARACTER/LOCOMOTABLE/LOCOMOTABLE_ACTION_POINTS = [ACTION_POINTS, i32 ujetá vzdálenost
+# v tomto tahu], jednotka UNIT/UNIT_ACTION_POINTS = [ACTION_POINTS, 5× i32 složky bonusu].
+# Složky NEJSOU prostý součet (ověřeno na 9 586 jednotkách) — směrodatný je čistý bonus
+# v ACTION_POINTS[2]. Bonus ≤ −1024 (složka −335544) = síla se hýbat nesmí (tábor, karavana
+# na cestě, horda na moři…); tam je aktuální stav 0 nebo záporný a obnova nedává smysl.
+# Aktuální > plný se jinde než u zablokovaných sil nevyskytuje.
+
+AP_BLOCKED_BONUS = -1024
+
+
+def _find_force(save, force_id):
+    """(záznam FACTION, záznam MILITARY_FORCE) síly daného id, nebo (None, None)."""
+    for f in factions(save):
+        aa = f["record"].child("ARMY_ARRAY")
+        if aa is None:
+            continue
+        for e in aa.entries:
+            mf = next((c for c in e.children if isinstance(c, Record)
+                       and c.name == "MILITARY_FORCE"), None)
+            if mf is None:
+                continue
+            fid = next((c.value for c in mf.children
+                        if isinstance(c, Value) and c.type_name == "u32"), None)
+            if fid == force_id:
+                return f["record"], mf
+    return None, None
+
+
+def _force_ap_holders(save, force_id):
+    """([LOCOMOTABLE_ACTION_POINTS velitele a vložených hrdinů], [UNIT_ACTION_POINTS jednotek])
+    jedné síly. Velitel = CHARACTER s [2] == id síly nebo id z UNIT[6]; vložený hrdina má
+    v CHARACTER sílu 0 a k armádě ho váže jen UNIT[16] = id postavy."""
+    frec, mf = _find_force(save, force_id)
+    if mf is None:
+        return [], []
+    uc = mf.child("UNIT_CONTAINER")
+    ua = uc.child("UNITS_ARRAY") if uc else None
+    unit_holders, char_ids = [], set()
+    for ue in (ua.entries if ua else []):
+        if ue.deleted:
+            continue
+        u = next((c for c in ue.children if isinstance(c, Record) and c.name == "UNIT"), None)
+        if u is None:
+            continue
+        uk = u.children
+        for i in (6, 16):
+            if len(uk) > i and isinstance(uk[i], Value) and uk[i].type_name == "u32" \
+                    and uk[i].value:
+                char_ids.add(uk[i].value)
+        uap = u.child("UNIT_ACTION_POINTS")
+        if uap is not None and uap.child("ACTION_POINTS") is not None:
+            unit_holders.append(uap)
+    char_holders = []
+    ca = frec.child("CHARACTER_ARRAY")
+    for e in (ca.entries if ca else []):
+        ch = next((c for c in e.children if isinstance(c, Record)
+                   and c.name == "CHARACTER"), None)
+        if ch is None:
+            continue
+        u32s = [c.value for c in ch.children if isinstance(c, Value) and c.type_name == "u32"]
+        if not u32s or not (u32s[0] in char_ids or (len(u32s) > 2 and u32s[2] == force_id)):
+            continue
+        loc = ch.child("LOCOMOTABLE")
+        lap = loc.child("LOCOMOTABLE_ACTION_POINTS") if loc else None
+        if lap is not None and lap.child("ACTION_POINTS") is not None:
+            char_holders.append(lap)
+    return char_holders, unit_holders
+
+
+def _ap_state(holder):
+    """(uzel aktuální, plný stav, zablokováno) z LOCOMOTABLE_/UNIT_ACTION_POINTS."""
+    k = holder.child("ACTION_POINTS").children
+    base, bonus = k[1].value, k[2].value
+    return k[0], base * (1024 + bonus) // 1024, bonus <= AP_BLOCKED_BONUS
+
+
+def force_movement(save, force_id):
+    """Zbývající pohyb síly: {"pct": 0–100 nebo None, "blocked": bool}. Armádu brzdí její
+    nejpomalejší člen, proto nejmenší podíl aktuální/plný přes velitele, hrdiny a jednotky."""
+    chars, units_ = _force_ap_holders(save, force_id)
+    worst, blocked = None, False
+    for h in chars + units_:
+        cur, full, blk = _ap_state(h)
+        if blk:
+            blocked = True
+            continue
+        if full <= 0:
+            continue
+        r = max(0.0, min(1.0, cur.value / full))
+        worst = r if worst is None else min(worst, r)
+    if blocked:
+        return {"pct": 0, "blocked": True}
+    return {"pct": None if worst is None else int(round(worst * 100)), "blocked": False}
+
+
+def restore_movement(save, force_id):
+    """Doplní síle pohyb na plný stav: velitel, vložení hrdinové i všechny jednotky dostanou
+    aktuální akční body = plný stav a u postav se vynuluje ujetá vzdálenost. Nikdy nesnižuje.
+    Sílu se zablokovaným pohybem (viz AP_BLOCKED_BONUS) nechá beze změny.
+    Vrací {"changed": počet upravených záznamů, "blocked": bool}."""
+    chars, units_ = _force_ap_holders(save, force_id)
+    states = [(h, _ap_state(h)) for h in chars + units_]
+    if any(blk for _, (_, _, blk) in states):
+        return {"changed": 0, "blocked": True}
+    changed = 0
+    for h, (cur, full, _) in states:
+        touched = False
+        if cur.value < full:
+            cur.value = full
+            touched = True
+        if h.name == "LOCOMOTABLE_ACTION_POINTS":
+            moved = h.children[1] if len(h.children) > 1 else None
+            if isinstance(moved, Value) and moved.value != 0:
+                moved.value = 0
+                touched = True
+        changed += touched
+    return {"changed": changed, "blocked": False}
+
+
 def is_character_unit(row):
     """True pro jednotku lorda ([6] = char id velitele) nebo vloženého hrdiny
     ([16] = char id, [6] = 0) — ty patří k postavě a nelze je klonovat ani mazat."""

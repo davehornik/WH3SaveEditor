@@ -11,8 +11,9 @@ A savegame editor for **Total War: WARHAMMER III** — supports both **singlepla
 - **Overview** — rename your save, see campaign, game version, mod list with Steam Workshop links, and edit player treasuries in one click
 - **Factions** — all factions with editable treasury
 - **Characters** — lords & heroes including the recruitment pool: rank, XP and unspent skill points (all editable), with role detection (army / hero / caravan / garrison / recruit pool)
-- **Units** — every unit of every army: strength, max size, rank, experience (editable), grouped and filterable by army — plus one-click **Heal army**, **Max rank army** and **Remove unit**
+- **Units** — every unit of every army: strength, max size, rank, experience (editable), grouped and filterable by army — plus one-click **Heal army**, **Restore movement**, **Max rank army** and **Remove unit**
 - **Armies** — the roster of any army, convoy or garrison as unit cards with the game's own card art (read straight from the game packs), strength bar and rank; click a card for Heal / Set rank / Max rank / Duplicate / Remove, select several with Ctrl+click or a selection rectangle, and **add units** with the "+" card: searchable list of templates (your faction's units or any unit in the world), recruited at full strength and any rank you choose
+- **Restore movement** — an army that has used up its movement can march again in the same turn: the Armies tab shows how much movement each army has left and refills it with one click (lord, embedded heroes and all units; works for convoys too)
 - **Repair a converted save** — fixes saves converted with v1.2–1.2.2 that hang at end of turn (stale "human player" flag on the removed players' factions); detected automatically on load
 - Faction flags and lord portraits from the game throughout the UI
 - **Diplomacy** — relations between any two factions: war / peace / alliances via a color-coded picker, treaties (non-aggression pact, trade rights, military access) and experimental vassal/master editing
@@ -99,6 +100,7 @@ The complete source is published in this repo for transparency and security revi
 
 ## Done
 
+- [x] **v1.3.1** — **Restore movement** for armies and convoys (requested on Nexus Mods): remaining movement shown on the Armies tab, one click refills it for the lord, embedded heroes and every unit; armies the game itself has locked in place are left alone
 - [x] **v1.3.0** — **Add unit** (clone any unit of your faction, or of any faction in the world, into an army with a fresh id and its campaign-AI mirror — found by reverse engineering the game and a crash dump; verified through battles, turns and AI attacks), new **Armies** tab with unit cards from the game's own art, multi-select and bulk actions, searchable add-unit dialog with rank selection, faction flags and lord portraits everywhere, **Repair a converted save** for the end-of-turn hang of v1.2–1.2.2 conversions, Remove unit now cleans the AI mirror too
 - [x] **v1.2.4** — MP→SP conversion no longer reports "Done" with an empty path when a player had already left the game (the save marks such a faction `IDLE_HUMAN`, a third state the converter didn't know; GitHub issue #2), conversion errors are now reported properly, faction-id arrays are written with the game's own size-dependent encoding, and compact negative 32-bit integers are decoded with the correct sign convention (verified against the game's serializer code)
 - [x] **v1.2.3** — fixed MP→SP conversion leaving the other players' factions "waiting for a human" at end of turn (the human/AI flag is stored twice in the save; thanks to LuxInTenebr1s for the root cause and HueTheCoder for the repro), exe now carries Windows version info, pull requests explicitly allowed by the license

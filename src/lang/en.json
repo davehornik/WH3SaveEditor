@@ -194,5 +194,14 @@
   "Dostupná aktualizace": "Available update",
   "Changelog není k dispozici.": "Changelog not available.",
   "Všechny verze na GitHubu": "All releases on GitHub",
-  "Zavřít": "Close"
+  "Zavřít": "Close",
+  "Obnovit pohyb": "Restore movement",
+  "Doplní armádě pohyb na plný stav (velitel, hrdinové i jednotky).": "Refills the army's movement to full (lord, heroes and units).",
+  "Doplní pohyb na plný stav armádě vybrané ve filtru (nebo všem).": "Refills movement to full for the army selected in the filter (or for all of them).",
+  "Pohyb obnoven u armád: %d": "Movement restored for armies: %d",
+  "se zablokovaným pohybem: %d": "with locked movement: %d",
+  "Armáda se teď hýbat nemůže (tábor, obléhání, karavana na cestě…) — pohyb nejde obnovit.": "This army can't move right now (encamped, besieging, caravan en route…) — movement can't be restored.",
+  "Armáda už má plný pohyb.": "The army already has full movement.",
+  "Pohyb: zablokován": "Movement: locked",
+  "Pohyb: %d %%": "Movement: %d %%"
 }

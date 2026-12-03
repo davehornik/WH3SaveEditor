@@ -2,6 +2,11 @@
 
 All notable changes to WH3 Save Editor. Downloads: https://github.com/davehornik/WH3SaveEditor/releases
 
+## v1.3.1 — 2026-12-03
+
+**Added**
+- **Restore movement** — refills an army's movement to full, so it can march again in the same turn (requested on Nexus Mods). The lord, embedded heroes and every unit get their action points back and the distance already travelled this turn is cleared. On the Armies tab the roster header shows how much movement the selected army has left (`Movement: 3 %`) next to a *Restore movement* button; the same action is in the right-click menu of the army list (together with Heal army) and on the Units tab, where it applies to the army picked in the filter or to all armies of the faction. Works for convoys too. Armies whose movement the game has locked (encamped, caravan en route, horde at sea…) are left untouched and reported as locked. Verified in game: the army shows a full movement bar after loading and the turn ends normally.
+
 ## v1.3.0 — 2026-10-11
 
 **Added**
